@@ -1,0 +1,13 @@
+train: ../train/images
+val: ../valid/images
+test: ../test/images
+
+nc: 5
+names: ['Gloves', 'Safety-Helmet', 'Safety-Vest', 'lab-coat', 'safety_goggles']
+
+roboflow:
+  workspace: safetyvision-hirbh
+  project: safetyvision
+  version: 2
+  license: CC BY 4.0
+  url: https://universe.roboflow.com/safetyvision-hirbh/safetyvision/dataset/2
