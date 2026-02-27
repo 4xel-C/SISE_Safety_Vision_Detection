@@ -1,0 +1,622 @@
+\documentclass[12pt,a4paper]{article}
+
+% --- Encodage et langue ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+
+% --- Mise en page ---
+\usepackage[top=2.5cm, bottom=2.5cm, left=2.5cm, right=2.5cm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+
+% --- Typographie ---
+\usepackage{microtype}
+\usepackage{lmodern}
+
+% --- Mathématiques ---
+\usepackage{amsmath, amssymb}
+
+% --- Figures et tableaux ---
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{colortbl}
+
+% --- Listes ---
+\usepackage{enumitem}
+
+% --- Code ---
+\usepackage{listings}
+
+% --- Liens hypertextes ---
+\usepackage[hidelinks]{hyperref}
+
+% --- En-têtes / pieds de page ---
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{\small Deep Learning for Computer Vision 2025/2026}
+\lhead{\small Détection d'EPI par YOLOv8}
+\cfoot{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% --- Couleurs personnalisées ---
+\definecolor{yoloblue}{RGB}{30, 100, 200}
+\definecolor{lightgray}{RGB}{245, 245, 245}
+\definecolor{metricgreen}{RGB}{60, 150, 80}
+
+% --- Paramètres listings ---
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{lightgray},
+  frame=single,
+  breaklines=true,
+  keywordstyle=\color{yoloblue}\bfseries,
+}
+
+% =============================================================
+\begin{document}
+
+% --- Page de titre ---
+\begin{titlepage}
+  \centering
+  \vspace*{2cm}
+  {\Large Université Lumière Lyon 2 \par}
+  \vspace{0.3cm}
+  {\large Master 2 SISE --- Deep Learning for Computer Vision 2025/2026\par}
+  \vspace{2.5cm}
+  \rule{\linewidth}{0.8pt}\\[0.4cm]
+  {\Huge\bfseries Détection d'Équipements de\\[0.3cm]
+  Protection Individuelle\\[0.3cm]
+  par Apprentissage Profond\par}
+  \rule{\linewidth}{0.8pt}\\[1.5cm]
+  {\large\itshape Rapport de projet\par}
+  \vspace{1cm}
+  {\large Axel \textsc{Cano}\par}
+  {\large Léo-Paul \textsc{Knoepffler}\par}
+  \vfill
+  {\large Année universitaire 2025--2026\par}
+  \vspace{0.5cm}
+  {\normalsize Rendu : 01 mars 2026\par}
+\end{titlepage}
+
+% --- Table des matières ---
+\tableofcontents
+\newpage
+
+% =============================================================
+\section{Introduction et contexte applicatif}
+% =============================================================
+
+Nous avons choisi d'appliquer la détection d'objets à la détection d'EPI, problématique présentant un enjeu majeur dans le contexte industriel. Le défi du projet est d'étendre la détection d'EPI à un champ plus large que le seul contexte de chantier. Si le port des casques, gilets de sécurité, lunettes et gants de protection est omniprésent dans ce cadre, nous souhaitions développer un modèle polyvalent, utilisable aussi en contexte de laboratoire, où lunettes et gants sont tout autant nécessaires, avec le défi supplémentaire de traiter des équipements qui diffèrent en couleur et en aspect.
+
+Nous avons poussé ce défi jusqu'à distinguer les \textit{vraies blouses de laboratoire} en coton, portées par des chimistes et constituant une véritable protection individuelle, des \textit{blouses jetables} en papier ou tissu léger, qui relèvent davantage de l'hygiène vestimentaire que de la protection réglementaire.
+
+Ces deux types de vêtements de protection partagent une morphologie générale proche,
+mais se différencient par leur texture, leur rigidité apparente et leur structure de col et de
+fermeture.
+
+% =============================================================
+\section{Jeu de données : SafetyVision}
+% =============================================================
+
+\subsection{Origine et composition}
+
+Le jeu de données utilisé est \textbf{SafetyVision}, collecté et annoté via la plateforme Roboflow.
+Il couvre 5 classes d'EPI pertinentes aux deux contextes applicatifs ciblés :
+
+\begin{table}[H]
+  \centering
+  \caption{Classes du dataset SafetyVision et leur contexte d'usage}
+  \begin{tabularx}{\textwidth}{clXl}
+    \toprule
+    \textbf{ID} & \textbf{Classe} & \textbf{Description} & \textbf{Contexte} \\
+    \midrule
+    0 & \texttt{Gloves}          & Gants de protection (latex, nitrile, travail) & Chantier / Labo \\
+    1 & \texttt{Safety-Helmet}   & Casque de chantier rigide (norme EN 397)      & Chantier \\
+    2 & \texttt{Safety-Vest}     & Gilet fluorescent haute visibilité            & Chantier \\
+    3 & \texttt{lab-coat}        & Blouse de laboratoire tissu       & Laboratoire \\
+    4 & \texttt{safety\_goggles} & Lunettes de protection oculaire               & Labo / Chantier \\
+    \bottomrule
+  \end{tabularx}
+  \label{tab:classes}
+\end{table}
+
+Les images utilisées pour l'entraînement proviennent de plusieurs sources : recherches Google Images, sélection parmi des datasets publics Roboflow, et photographies personnelles prises en laboratoire.
+
+Nous avons également appliqué une augmentation photométrique sur le jeu d'entraînement, faisant varier la luminosité des images de $-10\%$ à $+10\%$. Cette opération a doublé le nombre d'images disponibles, de 169 à 358, et vise à améliorer la robustesse du modèle aux variations d'éclairage, fréquentes aussi bien en contexte de chantier qu'en laboratoire.
+
+\subsection{Répartition train / validation / test}
+
+Le dataset est partitionné selon un protocole standard en trois splits :
+
+\begin{table}[H]
+  \centering
+  \caption{Distribution des annotations par classe et par split}
+  \begin{tabular}{lrrrr}
+    \toprule
+    \textbf{Classe} & \textbf{Train} & \textbf{Validation} & \textbf{Test} & \textbf{Total} \\
+    \midrule
+    Gloves          & 350 & 18 & 38 & 406 \\
+    Safety-Helmet   & 480 & 22 & 45 & 547 \\
+    Safety-Vest     & 327 & 19 & 39 & 385 \\
+    lab-coat        & 177 &  4 & 19 & 200 \\
+    safety\_goggles & 149 &  6 & 10 & 165 \\
+    \midrule
+    \textbf{Total}  & \textbf{1 483} & \textbf{69} & \textbf{151} & \textbf{1 703} \\
+    \midrule
+    Images          & 358 & 19 & 30 & 407 \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:distribution}
+\end{table}
+
+
+\subsection{Analyse exploratoire}
+
+\paragraph{Déséquilibre inter-classes.}
+Le dataset présente un déséquilibre notable entre les classes. Le casque (\texttt{Safety-Helmet},
+547 annotations) est surreprésenté d'un facteur $\approx 3{,}3$ par rapport aux lunettes de
+protection (\texttt{safety\_goggles}, 165 annotations). La blouse (\texttt{lab-coat}, 200
+annotations) est également sous-représentée, ce qui peut pénaliser le rappel sur cette classe.
+Ce déséquilibre est cohérent avec la réalité des scènes de chantier, où les casques et gilets
+sont omniprésents, contrairement aux lunettes ou blouses.
+
+\paragraph{Taille des boîtes englobantes.}
+L'analyse de la distribution des dimensions normalisées des boîtes englobantes dans le jeu
+d'entraînement révèle une grande variabilité d'échelle. Les gants, souvent détectés en arrière-plan
+ou à distance, génèrent de petites boîtes (largeur normalisée $\mu \approx 0{,}15$), tandis que
+les gilets et blouses couvrent une fraction plus grande de l'image ($\mu \approx 0{,}40$). Cette
+hétérogénéité d'échelle plaide en faveur d'une architecture multi-échelle que l'on trouve dans les modèles YOLO.
+
+\paragraph{Format des annotations.}
+Les annotations sont au format YOLO natif : chaque fichier \texttt{.txt} contient une ligne par
+objet, encodée sous la forme \texttt{class\_id cx cy w h} en coordonnées normalisées. Le fichier
+\texttt{data.yaml} fourni par Roboflow définit les chemins relatifs des splits et le vocabulaire
+de classes, utilisé directement sans modification.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{class_distribution.png}
+    \caption{Distribution des annotations par classe et par split (gauche) et répartition globale (droite).}
+    \label{fig:class_distribution}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{dataset_samples.png}
+    \caption{Exemples d'images annotées (ground truth) issues du jeu d'entraînement.}
+    \label{fig:dataset_samples}
+\end{figure}
+
+% =============================================================
+\section{Architecture : YOLOv8}
+% =============================================================
+
+\subsection{Famille YOLO et positionnement de YOLOv8}
+
+La famille YOLO (\textit{You Only Look Once}) constitue le paradigme dominant des détecteurs
+d'objets \textit{one-stage} depuis 2016. Contrairement aux architectures \textit{two-stage}
+(Faster R-CNN, Mask R-CNN) qui procèdent en deux passes --- proposition de régions candidates,
+puis classification et régression de ces régions --- les détecteurs \textit{one-stage} prédisent
+directement, en un seul passage réseau, l'ensemble des boîtes englobantes et classes associées
+sur une grille spatiale. Cette conception confère à YOLO une vitesse d'inférence supérieure,
+au prix d'une légère baisse de précision sur les petits objets occludés, compromis acceptable
+pour notre cas d'usage.
+
+YOLOv8 (Ultralytics, 2023) représente la huitième génération de cette famille et incorpore
+plusieurs innovations architecturales majeures par rapport à ses prédécesseurs :
+
+\begin{enumerate}[label=\textbf{\arabic*.}]
+
+  \item \textbf{Blocs C2f (\textit{Cross-Stage Partial with Feature Fusion}).}
+  Les blocs C3 de YOLOv5 sont remplacés par des blocs C2f qui introduisent des connexions
+  résiduelles supplémentaires à travers plusieurs chemins de gradient. Cette structure améliore
+  le flux de gradient lors de la rétropropagation, ce qui est particulièrement bénéfique lors
+  du finetuning sur des jeux de données de petite taille où chaque mise à jour des poids compte.
+
+  \item \textbf{Tête de détection découplée (\textit{Decoupled Head}).}
+  YOLOv8 sépare la branche de classification et la branche de régression de la boîte en deux
+  sous-réseaux distincts, contrairement à YOLOv5 qui les traitait conjointement. Cette séparation
+  réduit les conflits d'optimisation entre les deux objectifs --- maximiser la précision de
+  localisation et maximiser la probabilité de classe --- ce qui améliore les performances globales.
+
+  \item \textbf{Détecteur sans ancres (\textit{Anchor-Free}).}
+  YOLOv8 abandonne le mécanisme d'ancres prédéfinies au profit d'une prédiction directe de la
+  distribution de distance aux bords de la boîte, formalisée par la \textit{Distribution Focal Loss}
+  (DFL). Cette approche supprime entièrement la nécessité de définir et ajuster des ancres
+  spécifiques au dataset, simplifiant l'hyperparamétrisation et améliorant la généralisation à
+  des rapports d'aspect variés.
+
+  \item \textbf{Cou PAN-FPN (\textit{Path Aggregation Network} + \textit{Feature Pyramid Network}).}
+  Le module neck fusionne les cartes de caractéristiques extraites à trois résolutions spatiales
+  différentes par le backbone (P3, P4, P5), permettant de détecter simultanément les petits
+  objets (gants, lunettes) sur les features hautes résolution et les grands objets (gilets, casques)
+  sur les features basses résolution.
+
+\end{enumerate}
+
+\subsection{Justification du choix de la variante Nano}
+
+YOLOv8 est disponible en cinq variantes de capacité croissante : Nano (n), Small (s), Medium (m),
+Large (l) et Extra-Large (x). Le choix de la variante doit être guidé par le ratio
+capacité/données : un modèle sur-paramétré par rapport à la taille du dataset tend à sur-apprendre
+et à ne pas généraliser.
+
+\begin{table}[H]
+  \centering
+  \caption{Comparaison des variantes YOLOv8 (métriques COCO val2017)}
+  \begin{tabular}{lrrrrc}
+    \toprule
+    \textbf{Variante} & \textbf{Params} & \textbf{GFLOPs} & \textbf{mAP\textsubscript{50-95}} &
+    \textbf{Latence (ms)} & \textbf{Risque sur 358 images} \\
+    \midrule
+    \rowcolor{metricgreen!20}
+    \textbf{YOLOv8n} & \textbf{3,2 M}  & \textbf{8,1}  & 37,3 & 1,5 & \textbf{Faible} \\
+    YOLOv8s          & 11,2 M          & 28,6          & 44,9 & 2,4 & Modéré \\
+    YOLOv8m          & 25,9 M          & 78,9          & 50,2 & 5,1 & Élevé \\
+    YOLOv8l          & 43,7 M          & 165,2         & 52,9 & 8,1 & Très élevé \\
+    YOLOv8x          & 68,2 M          & 257,8         & 53,9 & 12,7& Critique \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:variants}
+\end{table}
+
+Avec seulement \textbf{358 images d'entraînement}, YOLOv8n (3,2 M paramètres, 8,1 GFLOPs) est
+le choix optimal. Un modèle plus grand aurait un ratio paramètres/exemples défavorable,
+conduisant à un surapprentissage sévère malgré la régularisation. De plus, les poids
+pré-entraînés de YOLOv8n sur COCO (118 000 images, 80 classes) fournissent des représentations
+bas et moyen niveau (détection de contours, textures, formes) directement transférables à notre
+tâche, limitant le risque de sur-apprentissage lors du finetuning.
+
+Les contraintes de puissance de calcul disponible nous ont également poussés à privilégier les petits modèles afin de conserver un temps d'entraînement acceptable.
+
+% =============================================================
+\section{Entraînement par transfert d'apprentissage}
+% =============================================================
+
+\subsection{Principe du transfert d'apprentissage}
+
+Le transfert d'apprentissage (\textit{transfer learning}) consiste à initialiser les poids d'un
+modèle depuis un point de départ pré-entraîné sur une tâche source à large échelle (ici, la
+détection généraliste sur COCO-2017), puis à affiner (\textit{fine-tuner}) ces poids sur la tâche
+cible (détection d'EPI). Cette stratégie est particulièrement adaptée aux situations de faible
+volume de données, car les couches profondes du réseau encodent des représentations sémantiques
+génériques (silhouettes de personnes, textures d'objets manufacturés) qui se révèlent directement
+utiles pour reconnaître des EPI.
+
+Le finetuning a été réalisé sur l'intégralité des poids du réseau (pas de \textit{freezing} de
+couches), avec un taux d'apprentissage initial délibérément faible pour préserver les
+représentations acquises lors du pré-entraînement.
+
+
+\subsection{Hyperparamètres d'entraînement et leurs justifications}
+\begin{table}[H]
+  \centering
+  \caption{Hyperparamètres d'entraînement et justifications}
+  \begin{tabularx}{\textwidth}{llX}
+    \toprule
+    \textbf{Hyperparamètre} & \textbf{Valeur} & \textbf{Justification} \\
+    \midrule
+    \texttt{epochs}         & 100     &
+      Nombre maximal d'époques. La convergence effective est contrôlée par l'early stopping
+      (paramètre \texttt{patience}), ce plafond ne sert que de garde-fou. \\
+    \addlinespace
+    \texttt{imgsz}          & 512     &
+      Résolution d'entrée en pixels ($512 \times 512$). Correspond à la résolution native des
+      images du dataset, évitant toute dégradation par interpolation. Compromis
+      entre résolution (détection des petits objets) et mémoire GPU. \\
+    \addlinespace
+    \texttt{batch}          & 16      &
+      Taille de mini-batch. Assez large pour stabiliser les estimations du gradient et permettre
+      à la \textit{Batch Normalization} de calculer des statistiques fiables, sans dépasser la
+      VRAM disponible (12 Go, RTX 4070 Super). \\
+    \addlinespace
+    \texttt{optimizer}      & AdamW   &
+      AdamW (\textit{Adam with decoupled Weight Decay}) converge plus rapidement que SGD sur
+      les petits datasets grâce à son adaptation individuelle du taux d'apprentissage par
+      paramètre. La décorrélation de la décroissance de poids améliore la régularisation. \\
+    \addlinespace
+    \texttt{lr0}            & 0,001   &
+      Taux d'apprentissage initial faible, choisi pour ne pas perturber les poids pré-entraînés.
+      Un \texttt{lr0} élevé ($\geq 0,01$) détruirait les représentations utiles acquises sur
+      COCO dès les premières mises à jour. \\
+    \addlinespace
+    \texttt{lrf}            & 0,01    &
+      Facteur de décroissance finale du taux d'apprentissage. Le planificateur cosine fait
+      décroître le LR selon $\eta_t = \eta_0 \cdot \texttt{lrf} \cdot \frac{1}{2}
+      \left(1 + \cos\left(\frac{t\pi}{T}\right)\right)$, assurant une convergence douce vers
+      un minimum local large. \\
+    \addlinespace
+    \texttt{warmup\_epochs} & 3       &
+      Montée progressive du LR sur les 3 premières époques depuis une valeur quasi-nulle.
+      Évite les oscillations initiales du gradient lorsque la tête de détection (initialisée
+      aléatoirement) produit des gradients très élevés. \\
+    \addlinespace
+    \texttt{patience}       & 20      &
+      Early stopping : l'entraînement est interrompu si le mAP@0.50 sur le jeu de validation
+      ne progresse pas pendant 20 époques consécutives. Prévient le surapprentissage sans
+      fixer arbitrairement le nombre d'époques. \\
+    \addlinespace
+    \texttt{weight\_decay}  & 0,0005  &
+      Régularisation L2 : pénalise la norme des poids $\Omega(\theta) = \frac{1}{2}\|\theta\|^2$,
+      limitant la croissance des paramètres et réduisant le surapprentissage, particulièrement
+      critique avec un dataset de petite taille. \\
+    \bottomrule
+  \end{tabularx}
+  \label{tab:hyperparam_optim}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Hyperparamètres d'augmentation de données et leurs effets}
+  \begin{tabularx}{\textwidth}{llX}
+    \toprule
+    \textbf{Augmentation} & \textbf{Valeur} & \textbf{Justification} \\
+    \midrule
+    \texttt{mosaic}   & 1,0  &
+      Augmentation mosaïque : 4 images d'entraînement sont combinées en une seule image,
+      forçant le modèle à détecter des objets à différentes échelles et dans des contextes
+      visuels variés. Particulièrement efficace pour les architectures YOLO car elle augmente
+      artificiellement la diversité contextuelle. \\
+    \addlinespace
+    \texttt{mixup}    & 0,1  &
+      Interpolation convexe entre deux images et leurs labels : $\tilde{x} = \lambda x_i +
+      (1-\lambda) x_j$. Appliqué avec une probabilité faible (10\%) pour lisser les frontières
+      de décision sans déstabiliser l'apprentissage. \\
+    \addlinespace
+    \texttt{degrees}  & 10,0 &
+      Rotation aléatoire de l'image dans l'intervalle $[-10°, +10°]$. Augmente la robustesse
+      à l'orientation, pertinente pour les scènes de chantier où les équipements peuvent être
+      vus sous des angles variés. \\
+    \addlinespace
+    \texttt{fliplr}   & 0,5  &
+      Retournement horizontal appliqué avec une probabilité de 50\%. Symétrie valide pour tous
+      les EPI considérés (casques, gilets, blouses) qui n'ont pas d'orientation préférentielle. \\
+    \bottomrule
+  \end{tabularx}
+  \label{tab:hyperparam_augment}
+\end{table}
+
+\subsection{Environnement matériel et logiciel}
+
+L'entraînement a été exécuté sur la configuration suivante :
+
+\begin{itemize}
+  \item \textbf{GPU} : NVIDIA GeForce RTX 4070 Super (12 Go VRAM)
+  \item \textbf{Framework} : PyTorch 2.10.0 + CUDA 12.6
+  \item \textbf{Bibliothèque de détection} : Ultralytics 8.3.0
+  \item \textbf{Reproductibilité} : graine aléatoire fixée à 42 (\texttt{random}, \texttt{numpy},
+    \texttt{torch})
+\end{itemize}
+
+\noindent La présence d'un GPU dédié avec 12 Go de VRAM permet d'utiliser une taille de batch de
+16 à résolution 512 sans limitation mémoire, et réduit significativement le temps d'entraînement
+par rapport à une exécution CPU.
+
+% =============================================================
+\section{Résultats d'entraînement et analyse de la convergence}
+% =============================================================
+
+\subsection{Courbes d'apprentissage}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{learning_curves.png}
+    \caption{Courbes d'apprentissage : pertes (Box, Class, DFL) et métriques de validation (mAP@50, Précision, Rappel) au fil des époques.}
+    \label{fig:learning_curves}
+\end{figure}
+
+Les courbes de la figure~\ref{fig:learning_curves} montrent une convergence stable sans signe
+de surapprentissage sévère : les pertes d'entraînement et de validation décroissent
+conjointement, et le mAP@0.50 sur la validation atteint son plateau aux environs de
+l'époque 60--70.
+
+Les trois composantes de la fonction de perte reflètent le paradigme de détection de YOLOv8 :
+
+\begin{itemize}
+  \item \textbf{Box Loss} (régression de la boîte) : décroissance rapide, la localisation est la
+    tâche la plus directement supervisée par les annotations.
+  \item \textbf{Class Loss} (classification) : décroissance plus lente, liée à la difficulté de
+    discriminer les classes visuellement proches (notamment \texttt{lab-coat} vs tenues de
+    chantier, et \texttt{Gloves} de petite taille).
+  \item \textbf{DFL Loss} (\textit{Distribution Focal Loss}) : pénalise la distribution de
+    probabilité sur la position précise des bords des boîtes ; sa convergence traduit l'affinage
+    progressif de la localisation.
+\end{itemize}
+
+\subsection{Métrique de sélection : le mAP@0.50}
+
+La métrique retenue pour guider l'entraînement et sélectionner le meilleur modèle est le
+\textbf{mAP@0.50} (\textit{mean Average Precision} à un seuil IoU de 0,50). Elle agrège deux
+dimensions fondamentales de la détection d'objets : la \textit{précision} (fraction des détections
+correctes parmi toutes les détections émises) et le \textit{rappel} (fraction des objets réels
+effectivement détectés). Pour chaque classe, la courbe Précision-Rappel est tracée en faisant
+varier le seuil de confiance, et l'aire sous cette courbe (AP) est calculée. Le mAP est la moyenne
+de ces AP sur l'ensemble des classes.
+
+Le seuil IoU de 0,50 signifie qu'une détection est considérée correcte si et seulement si le
+recouvrement entre la boîte prédite et la boîte ground-truth est supérieur à 50\%.
+Ce seuil est le standard historique de la communauté (PASCAL VOC) et constitue un critère
+pertinent pour notre application : dans un contexte de supervision de port d'EPI, localiser
+un casque ou un gilet à 50\% de recouvrement est suffisant pour lever une alerte, sans exiger
+une localisation pixel-parfaite. L'early stopping et la sélection du meilleur checkpoint sont
+donc pilotés par ce critère.
+
+\subsection{Métriques de validation sur le meilleur modèle}
+
+Le meilleur modèle (sélectionné par le mAP@0.50 maximal sur le jeu de validation) atteint les
+performances suivantes :
+
+\begin{table}[H]
+  \centering
+  \caption{Métriques globales sur le jeu de validation}
+  \begin{tabular}{lcccc}
+    \toprule
+    \textbf{Split} & \textbf{Précision (P)} & \textbf{Rappel (R)} &
+    \textbf{mAP@50} & \textbf{mAP@50:95} \\
+    \midrule
+    Validation (19 images, 69 instances) & 0,804 & 0,766 & 0,840 & 0,621 \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:metrics_global}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Métriques par classe sur le jeu de validation}
+  \begin{tabular}{lrrrr}
+    \toprule
+    \textbf{Classe} & \textbf{P} & \textbf{R} & \textbf{mAP@50} & \textbf{mAP@50:95} \\
+    \midrule
+    Gloves          & 0,888 & 0,440 & 0,637 & 0,446 \\
+    Safety-Helmet   & 0,951 & 0,876 & 0,966 & 0,641 \\
+    Safety-Vest     & 0,928 & 0,682 & 0,771 & 0,581 \\
+    \rowcolor{metricgreen!15}
+    lab-coat        & 0,699 & \textbf{1,000} & \textbf{0,995} & \textbf{0,865} \\
+    safety\_goggles & 0,555 & 0,833 & 0,831 & 0,570 \\
+    \midrule
+    \textbf{Moyenne} & \textbf{0,804} & \textbf{0,766} & \textbf{0,840} & \textbf{0,621} \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:metrics_class}
+\end{table}
+
+\paragraph{Analyse par classe.}
+
+\begin{itemize}
+
+  \item \textbf{Safety-Helmet} : classe la plus performante avec un mAP@50 de 0,966. Le casque
+    de chantier présente des caractéristiques visuelles très discriminantes (forme hémisphérique
+    rigide, couleurs vives standardisées) et constitue la classe la mieux représentée en termes
+    d'annotations (547 instances au total).
+
+  \item \textbf{lab-coat} : résultat surprenant avec un rappel parfait (1,000) et un mAP@50 de
+    0,995, malgré la sous-représentation de la classe (177 instances train). Ce résultat s'explique
+    probablement par la taille des boîtes englobantes des blouses --- généralement grandes et
+    couvrant le torse entier --- qui facilite leur détection. On note cependant une précision plus
+    faible (0,699), indiquant que le modèle génère des faux positifs sur cette classe, possiblement
+    en confondant avec les blouses jetables en papier ou en tissu fin, qui peuvent être visuellement très proches d'une blouse en coton.
+
+  \item \textbf{Gloves} : la performance la plus faible en rappel (0,440), bien que la précision
+    soit élevée (0,888). Les gants sont les objets de plus petite taille du dataset ($\mu_{width}
+    \approx 0{,}15$ en coordonnées normalisées), souvent partiellement occludés ou en arrière-plan,
+    ce qui rend leur détection intrinsèquement difficile pour un modèle \textit{nano}.
+
+  \item \textbf{safety\_goggles} : précision modérée (0,555) avec un bon rappel (0,833). Les
+    lunettes de protection partagent des traits visuels avec des montures de lunettes ordinaires,
+    et leur petite taille relative complique la discrimination au niveau des features de bas niveau.
+
+  \item \textbf{Safety-Vest} : performances intermédiaires (mAP@50 de 0,771), légèrement pénalisées
+    par des confusions possibles avec d'autres vêtements de couleur vive.
+
+\end{itemize}
+
+\subsection{Seuil optimal de confiance lors de la prédiction}
+
+Le mAP, utilisé pour sélectionner le meilleur modèle, est indépendant du seuil de confiance.
+Pour déterminer le seuil à utiliser en pratique lors de l'inférence, nous avons appliqué la
+méthodologie suivante sur le jeu de validation :
+
+\begin{enumerate}
+  \item Inférence du modèle sur les 19 images de validation pour chaque seuil de confiance
+    $\tau \in \{0{,}01,\, 0{,}02,\, \ldots,\, 0{,}99\}$, avec un seuil NMS-IoU fixé à 0,45.
+  \item Pour chaque seuil $\tau$ et chaque classe, calcul des vrais positifs (TP), faux positifs
+    (FP) et faux négatifs (FN) : une prédiction est TP si sa classe correspond à celle de la boîte
+    ground-truth la plus proche \emph{et} si leur IoU est $\geq 0{,}50$.
+  \item Calcul du score F1 par classe, puis du \textbf{F1 macro} (moyenne sur les 5 classes) à
+    chaque seuil.
+  \item Le seuil global retenu est celui qui maximise ce F1 macro, ce qui constitue un critère
+    unique et cohérent optimisé sur toutes les classes simultanément.
+\end{enumerate}
+
+\begin{table}[H]
+  \centering
+  \caption{Seuil optimal par maximisation du F1 macro (validation, IoU$\,\geq\,$0,50)}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    \textbf{Classe} & \textbf{Seuil propre} & \textbf{F1 @ seuil propre} &
+    \textbf{F1 @ seuil global} & \textbf{P @ seuil global} & \textbf{R @ seuil global} \\
+    \midrule
+    Gloves          & 0,15 & 0,643 & 0,615 & 1,000 & 0,444 \\
+    Safety-Helmet   & 0,16 & 0,909 & 0,905 & 0,950 & 0,864 \\
+    Safety-Vest     & 0,04 & 0,737 & 0,727 & 0,857 & 0,632 \\
+    lab-coat        & 0,85 & 1,000 & 0,727 & 0,571 & 1,000 \\
+    safety\_goggles & 0,26 & 0,769 & 0,769 & 0,714 & 0,833 \\
+    \midrule
+    \multicolumn{2}{l}{\textbf{Seuil global optimal : 0,31}} &
+    \multicolumn{4}{r}{\textbf{F1 macro : 0,749}} \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:seuil_global_f1_macro}
+\end{table}
+
+La classe \texttt{lab-coat} présente le cas le plus notable : son seuil propre optimal (0,85)
+est très éloigné du seuil global (0,31), ce qui se traduit par une chute du F1 de 1,000 à 0,727
+au seuil global. Cela reflète la forte asymétrie du jeu de validation pour cette classe (4
+instances seulement) : un seuil très élevé permet de ne sélectionner que des détections très
+confiantes, mais n'est pas représentatif des conditions réelles d'inférence. Le seuil global
+de \textbf{0,31} est retenu pour l'ensemble des prédictions.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{f1_threshold_curves.png}
+    \caption{Courbes F1 par classe et F1 macro en fonction du seuil de confiance.
+             La ligne verticale indique le seuil global optimal (0,31).}
+    \label{fig:f1_threshold}
+\end{figure}
+
+\subsection{Visualisation des prédictions sur la validation}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=1\linewidth]{val_predictions.png}
+    \caption{Prédictions du meilleur modèle sur le jeu de validation avec le seuil de confiance
+             optimal de 0,31.}
+    \label{fig:val_predictions}
+\end{figure}
+
+% =============================================================
+\section{Évaluation sur le jeu de test}
+% =============================================================
+
+% ===========================================================
+%  A COMPLETER
+% ===========================================================
+\begin{center}
+  \fbox{%
+    \begin{minipage}{0.9\textwidth}
+      \vspace{0.5cm}
+      \textit{\textbf{[Section à rédiger — notebook2\_evaluation.ipynb]}}\\[0.5em]
+      Cette section présentera les résultats d'évaluation du meilleur modèle sur le jeu de test
+      (30 images, 151 instances). Les éléments attendus sont :
+      \begin{itemize}
+        \item Métriques quantitatives (P, R, mAP@50, mAP@50:95) par classe et globales sur le
+          jeu de test ;
+        \item Analyse comparative validation vs. test (généralisation) ;
+        \item Visualisation des cas de succès (détections correctes à haut score de confiance) ;
+        \item Analyse des erreurs courantes : faux positifs, faux négatifs, classes confondues ;
+        \item Discussion sur la difficulté de distinction blouse jetable / blouse de laboratoire
+          dans les cas d'échec.
+      \end{itemize}
+      \vspace{0.3cm}
+    \end{minipage}
+  }
+\end{center}
+% ===========================================================
+%  FIN DU PLACEHOLDER
+% ===========================================================
+
+% =============================================================
+\section{Conclusion}
+% =============================================================
+
+
+\end{document}
+
