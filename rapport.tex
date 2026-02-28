@@ -457,6 +457,7 @@ performances suivantes :
 \begin{table}[H]
   \centering
   \caption{Métriques globales sur le jeu de validation}
+  \resizebox{\textwidth}{!}{%
   \begin{tabular}{lcccc}
     \toprule
     \textbf{Split} & \textbf{Précision (P)} & \textbf{Rappel (R)} &
@@ -465,8 +466,10 @@ performances suivantes :
     Validation (19 images, 69 instances) & 0,804 & 0,766 & 0,840 & 0,621 \\
     \bottomrule
   \end{tabular}
+  }
   \label{tab:metrics_global}
 \end{table}
+
 
 \begin{table}[H]
   \centering
@@ -539,6 +542,7 @@ méthodologie suivante sur le jeu de validation :
 \begin{table}[H]
   \centering
   \caption{Seuil optimal par maximisation du F1 macro (validation, IoU$\,\geq\,$0,50)}
+  \resizebox{\textwidth}{!}{%
   \begin{tabular}{lrrrrr}
     \toprule
     \textbf{Classe} & \textbf{Seuil propre} & \textbf{F1 @ seuil propre} &
@@ -554,6 +558,7 @@ méthodologie suivante sur le jeu de validation :
     \multicolumn{4}{r}{\textbf{F1 macro : 0,749}} \\
     \bottomrule
   \end{tabular}
+  }
   \label{tab:seuil_global_f1_macro}
 \end{table}
 
