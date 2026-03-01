@@ -1,0 +1,516 @@
+\documentclass[conference]{IEEEtran}
+
+% --- Encodage et langue ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+
+% --- Mathématiques ---
+\usepackage{amsmath, amssymb}
+
+% --- Figures et tableaux ---
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\captionsetup{font=small, skip=4pt}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{colortbl}
+
+% --- Listes compactes ---
+\usepackage{enumitem}
+\setlist{nosep, leftmargin=*}
+
+% --- Liens hypertextes ---
+\usepackage[hidelinks]{hyperref}
+
+% --- Couleurs personnalisées ---
+\definecolor{metricgreen}{RGB}{60, 150, 80}
+
+% =============================================================
+\begin{document}
+
+% --- Titre et auteurs ---
+\title{Détection d'Équipements de Protection Individuelle\\par Apprentissage Profond}
+
+\author{%
+  \IEEEauthorblockN{Axel Cano}
+  \IEEEauthorblockA{Master 2 SISE\\
+    Université Lumière Lyon 2\\
+    Lyon, France}
+  \and
+  \IEEEauthorblockN{Léo-Paul Knoepffler}
+  \IEEEauthorblockA{Master 2 SISE\\
+    Université Lumière Lyon 2\\
+    Lyon, France}
+}
+
+\maketitle
+
+% --- Résumé ---
+\begin{abstract}
+Nous présentons un système de détection automatique d'équipements de protection individuelle
+(EPI) applicable aussi bien aux contextes de chantier qu'aux environnements de laboratoire.
+À partir d'un jeu de données de 407 images annotées en 5 classes, nous procédons au
+fine-tuning de YOLOv8n pré-entraîné sur COCO par transfert d'apprentissage. Le meilleur
+modèle atteint un mAP@50 de 0,770 sur le jeu de test avec une précision de 0,854, démontrant
+la faisabilité d'un tel système en conditions de faibles ressources de données et de calcul.
+L'analyse par classe révèle des disparités importantes : les casques et lunettes sont détectés
+avec fiabilité (mAP@50 $> 0{,}87$), tandis que les gants restent la classe la plus difficile
+en raison de leur petite taille et de leur forte variabilité morphologique.
+\end{abstract}
+
+\begin{IEEEkeywords}
+détection d'objets, EPI, YOLOv8, transfert d'apprentissage, vision par ordinateur, sécurité industrielle
+\end{IEEEkeywords}
+
+% =============================================================
+\section{Introduction et contexte applicatif}
+% =============================================================
+
+Nous avons choisi d'appliquer la détection d'objets à la détection d'EPI, problématique
+présentant un enjeu majeur dans le contexte industriel. Le défi du projet est d'étendre la
+détection d'EPI à un champ plus large que le seul contexte de chantier. Si le port des
+casques, gilets de sécurité, lunettes et gants de protection est omniprésent dans ce cadre,
+nous souhaitions développer un modèle polyvalent, utilisable aussi en contexte de laboratoire,
+où lunettes et gants sont tout autant nécessaires, avec le défi supplémentaire de traiter des
+équipements qui diffèrent en couleur et en aspect.
+
+Nous avons poussé ce défi jusqu'à distinguer les \textit{vraies blouses de laboratoire} en
+coton, portées par des chimistes et constituant une véritable protection individuelle, des
+\textit{blouses jetables} en papier ou tissu léger, qui relèvent davantage de l'hygiène
+vestimentaire que de la protection réglementaire.
+
+Ces deux types de vêtements de protection partagent une morphologie générale proche, mais se
+différencient par leur texture, leur rigidité apparente et leur structure de col et de
+fermeture.
+
+% =============================================================
+\section{Jeu de données : SafetyVision}
+% =============================================================
+
+\subsection{Origine et composition}
+
+Le jeu de données utilisé est \textbf{SafetyVision}, collecté et annoté via la plateforme
+Roboflow. Il couvre 5 classes d'EPI pertinentes aux deux contextes applicatifs ciblés
+(Tableau~\ref{tab:classes}).
+
+\begin{table}[H]
+  \centering
+  \caption{Classes du dataset SafetyVision}
+  \begin{tabular}{clc}
+    \toprule
+    \textbf{ID} & \textbf{Classe} & \textbf{Contexte} \\
+    \midrule
+    0 & \texttt{Gloves}          & Chantier / Labo \\
+    1 & \texttt{Safety-Helmet}   & Chantier \\
+    2 & \texttt{Safety-Vest}     & Chantier \\
+    3 & \texttt{lab-coat}        & Laboratoire \\
+    4 & \texttt{safety\_goggles} & Labo / Chantier \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:classes}
+\end{table}
+
+Les images proviennent de plusieurs sources : recherches Google Images, datasets publics
+Roboflow, et photographies personnelles prises en laboratoire. Une augmentation photométrique
+(variation de luminosité $\pm10\%$) a doublé le nombre d'images d'entraînement, de 169 à 358.
+
+\subsection{Répartition train / validation / test}
+
+\begin{table}[H]
+  \centering
+  \caption{Distribution des annotations par classe et par split}
+  \begin{tabular}{lrrrr}
+    \toprule
+    \textbf{Classe} & \textbf{Train} & \textbf{Val.} & \textbf{Test} & \textbf{Total} \\
+    \midrule
+    Gloves          & 350 & 18 & 38 & 406 \\
+    Safety-Helmet   & 480 & 22 & 45 & 547 \\
+    Safety-Vest     & 327 & 19 & 39 & 385 \\
+    lab-coat        & 177 &  4 & 19 & 200 \\
+    safety\_goggles & 149 &  6 & 10 & 165 \\
+    \midrule
+    \textbf{Total}  & \textbf{1\,483} & \textbf{69} & \textbf{151} & \textbf{1\,703} \\
+    Images          & 358 & 19 & 30 & 407 \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:distribution}
+\end{table}
+
+\subsection{Analyse exploratoire}
+
+\paragraph{Déséquilibre inter-classes.}
+Le casque (\texttt{Safety-Helmet}, 547 annotations) est surreprésenté d'un facteur
+$\approx 3{,}3$ par rapport aux lunettes (\texttt{safety\_goggles}, 165 annotations). Ce
+déséquilibre est cohérent avec la réalité des scènes de chantier.
+
+\paragraph{Taille des boîtes englobantes.}
+Les gants génèrent de petites boîtes (largeur normalisée $\mu \approx 0{,}15$) tandis que les
+gilets et blouses couvrent une fraction plus grande de l'image ($\mu \approx 0{,}40$). Cette
+hétérogénéité d'échelle plaide en faveur d'une architecture multi-échelle.
+
+% =============================================================
+\section{Architecture : YOLOv8}
+% =============================================================
+
+\subsection{Famille YOLO et positionnement de YOLOv8}
+
+La famille YOLO (\textit{You Only Look Once}) constitue le paradigme dominant des détecteurs
+\textit{one-stage} depuis 2016. Contrairement aux architectures \textit{two-stage} (Faster
+R-CNN), les détecteurs \textit{one-stage} prédisent directement en un seul passage réseau
+l'ensemble des boîtes englobantes et classes associées, conférant une vitesse d'inférence
+supérieure.
+
+YOLOv8 (Ultralytics, 2023) incorpore quatre innovations majeures :
+
+\begin{enumerate}[label=\textbf{\arabic*.}]
+  \item \textbf{Blocs C2f} : connexions résiduelles supplémentaires améliorant le flux de
+    gradient, bénéfiques lors du fine-tuning sur petits datasets.
+  \item \textbf{Tête découplée} : séparation des branches de classification et de régression,
+    réduisant les conflits d'optimisation.
+  \item \textbf{Détecteur sans ancres} : prédiction directe via la \textit{Distribution Focal
+    Loss} (DFL), supprimant la définition manuelle d'ancres.
+  \item \textbf{Cou PAN-FPN} : fusion de cartes de caractéristiques à trois résolutions (P3,
+    P4, P5) pour détecter simultanément petits et grands objets.
+\end{enumerate}
+
+\subsection{Justification de la variante Nano}
+
+\begin{table}[H]
+  \centering
+  \caption{Comparaison des variantes YOLOv8 (COCO val2017)}
+  \begin{tabular}{lrrr}
+    \toprule
+    \textbf{Variante} & \textbf{Params} & \textbf{mAP\textsubscript{50-95}} & \textbf{Risque} \\
+    \midrule
+    \rowcolor{metricgreen!20}
+    \textbf{YOLOv8n} & \textbf{3,2 M}  & 37,3 & \textbf{Faible} \\
+    YOLOv8s          & 11,2 M          & 44,9 & Modéré \\
+    YOLOv8m          & 25,9 M          & 50,2 & Élevé \\
+    YOLOv8l          & 43,7 M          & 52,9 & Très élevé \\
+    YOLOv8x          & 68,2 M          & 53,9 & Critique \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:variants}
+\end{table}
+
+Avec seulement 358 images d'entraînement, YOLOv8n (3,2 M paramètres) est le choix optimal :
+un modèle plus grand aurait un ratio paramètres/exemples défavorable, conduisant à un
+surapprentissage sévère. Les contraintes de puissance de calcul disponible ont également
+motivé ce choix.
+
+% =============================================================
+\section{Entraînement par transfert d'apprentissage}
+% =============================================================
+
+\subsection{Principe du transfert d'apprentissage}
+
+Le transfert d'apprentissage consiste à initialiser les poids depuis un modèle pré-entraîné
+sur COCO-2017 (118\,000 images, 80 classes), puis à affiner ces poids sur la tâche cible.
+Le fine-tuning a été réalisé sur l'intégralité des poids, avec un taux d'apprentissage initial
+délibérément faible pour préserver les représentations acquises.
+
+\subsection{Hyperparamètres d'entraînement}
+
+Les principaux hyperparamètres et leurs justifications sont les suivants :
+
+\begin{itemize}
+  \item \textbf{epochs = 100}, contrôlé par early stopping (\texttt{patience = 20}).
+  \item \textbf{imgsz = 512}, résolution native du dataset évitant toute interpolation.
+  \item \textbf{batch = 16}, stabilisant les estimations du gradient (RTX 4070 Super, 12 Go).
+  \item \textbf{optimizer = AdamW}, convergence rapide sur petits datasets via l'adaptation
+    individuelle du taux d'apprentissage.
+  \item \textbf{lr0 = 0,001 / lrf = 0,01}, taux faible préservant les poids pré-entraînés,
+    avec planificateur cosine assurant une convergence douce.
+  \item \textbf{warmup\_epochs = 3}, montée progressive du LR évitant les oscillations
+    initiales dues aux gradients élevés de la tête (initialisée aléatoirement).
+  \item \textbf{weight\_decay = 0,0005}, régularisation L2 limitant le surapprentissage.
+\end{itemize}
+
+\paragraph{Augmentation de données.}
+\begin{itemize}
+  \item \textbf{mosaic = 1,0} : combinaison de 4 images augmentant la diversité contextuelle.
+  \item \textbf{mixup = 0,1} : interpolation convexe entre deux images (10\% de probabilité).
+  \item \textbf{degrees = 10,0} : rotation aléatoire dans $[-10°, +10°]$.
+  \item \textbf{fliplr = 0,5} : retournement horizontal à 50\%.
+\end{itemize}
+
+\subsection{Environnement matériel}
+
+\begin{itemize}
+  \item \textbf{GPU} : NVIDIA RTX 4070 Super (12 Go VRAM)
+  \item \textbf{Framework} : PyTorch 2.10.0 + CUDA 12.6
+  \item \textbf{Bibliothèque} : Ultralytics 8.3.0
+  \item \textbf{Reproductibilité} : graine aléatoire fixée à 42
+\end{itemize}
+
+% =============================================================
+\section{Résultats et analyse de la convergence}
+% =============================================================
+
+\subsection{Courbes d'apprentissage}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{learning_curves.png}
+    \caption{Courbes d'apprentissage : pertes (Box, Class, DFL) et métriques de validation.}
+    \label{fig:learning_curves}
+\end{figure}
+
+Les courbes (Fig.~\ref{fig:learning_curves}) montrent une convergence stable sans surapprentissage
+sévère : les pertes d'entraînement et de validation décroissent conjointement, le mAP@0.50
+sur la validation atteignant son plateau aux environs de l'époque 60--70.
+
+\subsection{Métriques de validation sur le meilleur modèle}
+
+\begin{table}[H]
+  \centering
+  \caption{Métriques globales sur le jeu de validation}
+  \begin{tabular}{cccc}
+    \toprule
+    \textbf{P} & \textbf{R} & \textbf{mAP@50} & \textbf{mAP@50:95} \\
+    \midrule
+    0,804 & 0,766 & 0,840 & 0,621 \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:metrics_global}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Métriques par classe sur le jeu de validation}
+  \begin{tabular}{lrrrr}
+    \toprule
+    \textbf{Classe} & \textbf{P} & \textbf{R} & \textbf{mAP@50} & \textbf{mAP@50:95} \\
+    \midrule
+    Gloves          & 0,888 & 0,440 & 0,637 & 0,446 \\
+    Safety-Helmet   & 0,951 & 0,876 & 0,966 & 0,641 \\
+    Safety-Vest     & 0,928 & 0,682 & 0,771 & 0,581 \\
+    \rowcolor{metricgreen!15}
+    lab-coat        & 0,699 & \textbf{1,000} & \textbf{0,995} & \textbf{0,865} \\
+    safety\_goggles & 0,555 & 0,833 & 0,831 & 0,570 \\
+    \midrule
+    \textbf{Moy.}   & 0,804 & 0,766 & 0,840 & 0,621 \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:metrics_class}
+\end{table}
+
+\paragraph{Analyse par classe.}
+\textbf{Safety-Helmet} est la classe la plus performante (mAP@50 = 0,966), grâce à ses
+caractéristiques visuelles discriminantes et à sa forte représentation (547 instances).
+\textbf{lab-coat} obtient un rappel parfait (1,000) et un mAP@50 de 0,995 malgré sa
+sous-représentation (177 instances train), expliqué par la grande taille de ses boîtes
+englobantes ; la précision plus faible (0,699) indique des confusions avec les blouses
+jetables. \textbf{Gloves} présente le rappel le plus faible (0,440) en raison de la petite
+taille des objets ($\mu_{width} \approx 0{,}15$). \textbf{safety\_goggles} affiche une
+précision modérée (0,555) liée à la confusion avec des lunettes ordinaires.
+
+\subsection{Seuil optimal de confiance}
+
+Le seuil global optimal, déterminé par maximisation du F1 macro sur le jeu de validation,
+est \textbf{0,31} (F1 macro = 0,749).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{f1_threshold_curves.png}
+    \caption{Courbes F1 par classe et F1 macro. La ligne verticale indique le seuil optimal (0,31).}
+    \label{fig:f1_threshold}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Seuil F1-optimal par classe (validation, IoU $\geq$ 0,50)}
+  \begin{tabular}{lrr}
+    \toprule
+    \textbf{Classe} & \textbf{Seuil propre} & \textbf{F1 @ 0,31} \\
+    \midrule
+    Gloves          & 0,15 & 0,615 \\
+    Safety-Helmet   & 0,16 & 0,905 \\
+    Safety-Vest     & 0,04 & 0,727 \\
+    lab-coat        & 0,85 & 0,727 \\
+    safety\_goggles & 0,26 & 0,769 \\
+    \midrule
+    \multicolumn{2}{l}{\textbf{Seuil global}} & \textbf{F1 = 0,749} \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:seuil}
+\end{table}
+
+% =============================================================
+\section{Évaluation sur le jeu de test}
+% =============================================================
+
+\subsection{Métriques quantitatives}
+
+\begin{table}[H]
+  \centering
+  \caption{Métriques globales sur le jeu de test (30 images, 151 instances)}
+  \begin{tabular}{cccc}
+    \toprule
+    \textbf{P} & \textbf{R} & \textbf{mAP@50} & \textbf{mAP@50:95} \\
+    \midrule
+    0,854 & 0,632 & 0,770 & 0,511 \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:test_global}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{Métriques par classe sur le jeu de test}
+  \begin{tabular}{lrrrr}
+    \toprule
+    \textbf{Classe} & \textbf{mAP@50} & \textbf{F1} & \textbf{TP} & \textbf{FN} \\
+    \midrule
+    \rowcolor{metricgreen!15}
+    Safety-Helmet   & \textbf{0,882} & 0,847 & 36 & 9 \\
+    safety\_goggles & 0,879 & 0,800 & 8  & 2 \\
+    Safety-Vest     & 0,776 & 0,771 & 27 & 12 \\
+    lab-coat        & 0,690 & 0,645 & 8  & 11 \\
+    \rowcolor{red!10}
+    Gloves          & 0,625 & 0,491 & 13 & 25 \\
+    \midrule
+    \textbf{Moy.}   & 0,770 & 0,727 & --- & --- \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:test_class}
+\end{table}
+
+\subsection{Généralisation : validation vs test}
+
+\begin{table}[H]
+  \centering
+  \caption{Comparaison validation / test}
+  \begin{tabular}{lrrr}
+    \toprule
+    \textbf{Métrique} & \textbf{Val.} & \textbf{Test} & \textbf{$\Delta$} \\
+    \midrule
+    Précision         & 0,859 & 0,854 & $-0,005$ \\
+    Rappel            & 0,732 & 0,632 & $-0,100$ \\
+    F1-Score          & 0,791 & 0,727 & $-0,064$ \\
+    mAP@0.50          & 0,833 & 0,770 & $-0,063$ \\
+    mAP@50:95         & 0,659 & 0,511 & $-0,148$ \\
+    \bottomrule
+  \end{tabular}
+  \label{tab:comparison}
+\end{table}
+
+Les écarts restent modérés, confirmant l'absence de surapprentissage sévère. La baisse du
+rappel ($-0,10$) est plus marquée que celle de la précision ($-0,005$), suggérant que le jeu
+de test contient des configurations plus difficiles (objets plus petits, occlusions plus
+fréquentes).
+
+\subsection{Analyse des erreurs}
+
+\paragraph{Sous-détection (rappel faible).}
+La classe \texttt{Gloves} illustre ce profil : 25 FN contre 13 TP, soit plus de 65\% des
+gants non détectés. Les facteurs structurels sont la petite taille ($\approx 0{,}03$ en
+surface normalisée), la variabilité chromatique (noir, blanc, bleu, orange selon le contexte),
+la variabilité morphologique (postures de main), et les occlusions fréquentes.
+
+\paragraph{Confusions inter-classes.}
+La classe \texttt{lab-coat} présente 4 FP et 11 FN. Les faux positifs correspondent à des
+détections de blouses jetables confondues avec les blouses en coton, distinction que nous
+avions identifiée comme défi initial et qui se matérialise dans les résultats.
+
+\subsection{Impact de la taille des objets}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{size_vs_detection.png}
+    \caption{Relation entre taille normalisée et taux de détection. Les objets manqués (rouge) sont significativement plus petits.}
+    \label{fig:size_detection}
+\end{figure}
+
+L'analyse (Fig.~\ref{fig:size_detection}) confirme quantitativement que pour \texttt{Gloves},
+la taille moyenne des objets détectés est supérieure à celle des objets manqués. Une
+amélioration nécessiterait une architecture plus capacitive ou des techniques d'augmentation
+ciblées (\textit{copy-paste augmentation}, résolution supérieure).
+
+% =============================================================
+\section{Conclusion}
+% =============================================================
+
+Ce projet a démontré la faisabilité d'un système de détection automatique d'EPI multi-contexte
+à partir d'un jeu de données de taille modeste (358 images d'entraînement). En appliquant le
+transfert d'apprentissage depuis YOLOv8n pré-entraîné sur COCO, nous avons obtenu un mAP@0.50
+de \textbf{0,770} sur le jeu de test et une précision globale de 0,854, résultat solide compte
+tenu des contraintes de volume de données et de puissance de calcul.
+
+Les résultats confirment les hypothèses initiales : les classes visuellement discriminantes et
+bien représentées --- casques (mAP@50 = 0,882) et lunettes (mAP@50 = 0,879) --- sont détectées
+avec fiabilité, tandis que les gants (rappel = 0,342) et la distinction blouses coton / jetables
+constituent les limites prévisibles du système. La stabilité des métriques entre validation et
+test confirme l'absence de surapprentissage sévère.
+
+Plusieurs axes d'amélioration se dégagent : augmentation du volume de données pour les classes
+difficiles, passage à une variante YOLOv8s ou medium pour capturer des indices texturaux fins,
+et techniques d'augmentation ciblées sur les petits objets (\textit{copy-paste augmentation}).
+
+Au-delà des performances quantitatives, ce projet illustre la pertinence du paradigme
+\textit{transfer learning} pour des applications industrielles à faibles ressources, et souligne
+l'importance d'une analyse rigoureuse des erreurs pour orienter les itérations futures.
+
+% =============================================================
+\section*{Remerciements}
+% =============================================================
+
+Les auteurs remercient l'Université Lumière Lyon 2 et l'équipe pédagogique du Master 2 SISE
+pour le cadre de ce projet. Les données ont été collectées et annotées via la plateforme
+Roboflow.
+
+% =============================================================
+\appendix
+% =============================================================
+
+\section{Figures complémentaires}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{class_distribution.png}
+    \caption{Distribution des annotations par classe et par split.}
+    \label{fig:class_distribution}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{dataset_samples.png}
+    \caption{Exemples d'images annotées issues du jeu d'entraînement.}
+    \label{fig:dataset_samples}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{val_predictions.png}
+    \caption{Prédictions du meilleur modèle sur le jeu de validation (seuil = 0,31).}
+    \label{fig:val_predictions}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{qualitative_success.png}
+    \caption{Cas de détection réussis : toutes les instances GT détectées correctement.}
+    \label{fig:success}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{qualitative_errors.png}
+    \caption{Cas d'erreurs courantes. Les boîtes blanches pointillées indiquent les annotations non détectées.}
+    \label{fig:errors}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{threshold_analysis.png}
+    \caption{Évolution de P, R et F1 en fonction du seuil de confiance sur le jeu de test.}
+    \label{fig:threshold}
+\end{figure}
+
+\end{document}
